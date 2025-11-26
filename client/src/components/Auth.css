@@ -1,0 +1,121 @@
+.auth-container {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  min-height: calc(100vh - 80px);
+  padding: 40px 20px;
+}
+
+.auth-card {
+  background: white;
+  border-radius: 24px;
+  padding: 50px 40px;
+  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.1);
+  width: 100%;
+  max-width: 420px;
+  position: relative;
+  z-index: 10;
+}
+
+.auth-card form {
+  position: relative;
+  z-index: 1;
+}
+
+.auth-card .form-group {
+  position: relative;
+  margin-bottom: 20px;
+}
+
+.auth-card .form-group label {
+  display: block;
+  margin-bottom: 8px;
+  font-weight: 600;
+  color: #1a1a2e;
+  font-size: 14px;
+}
+
+.auth-card h2 {
+  margin-bottom: 10px;
+  text-align: center;
+  font-size: 28px;
+  font-weight: 700;
+  color: #8b5cf6;
+}
+
+.auth-card .auth-subtitle {
+  text-align: center;
+  color: #64748b;
+  margin-bottom: 30px;
+  font-size: 15px;
+}
+
+.auth-card .form-group input {
+  padding: 14px 18px;
+  border-radius: 12px;
+  font-size: 15px;
+  width: 100%;
+  display: block;
+  box-sizing: border-box;
+  border: 2px solid #e2e8f0;
+  background: white;
+  color: #1a1a2e;
+  cursor: text;
+}
+
+.auth-card .form-group input:focus {
+  outline: none;
+  border-color: #8b5cf6;
+  box-shadow: 0 0 0 3px rgba(139, 92, 246, 0.1);
+}
+
+.auth-card .form-group input::placeholder {
+  color: #94a3b8;
+}
+
+.auth-card .btn-primary {
+  width: 100%;
+  padding: 14px;
+  font-size: 16px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, #ec4899 0%, #d946ef 100%);
+  margin-top: 10px;
+}
+
+.auth-link {
+  text-align: center;
+  margin-top: 25px;
+  color: #64748b;
+  font-size: 14px;
+}
+
+.auth-link a {
+  color: #8b5cf6;
+  text-decoration: none;
+  font-weight: 600;
+  transition: color 0.3s ease;
+}
+
+.auth-link a:hover {
+  color: #d946ef;
+}
+
+.auth-divider {
+  display: flex;
+  align-items: center;
+  margin: 25px 0;
+  color: #94a3b8;
+  font-size: 13px;
+}
+
+.auth-divider::before,
+.auth-divider::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: #e2e8f0;
+}
+
+.auth-divider span {
+  padding: 0 15px;
+}
