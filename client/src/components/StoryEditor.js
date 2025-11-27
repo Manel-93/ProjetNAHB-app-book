@@ -256,9 +256,9 @@ function StoryEditor() {
                 onChange={(e) => setStory({ ...story, start_page_id: parseInt(e.target.value) || null })}
               >
                 <option value="">Aucune</option>
-                {pages.map((page) => (
+                {pages.map((page, index) => (
                   <option key={page.id} value={page.id}>
-                    Page {page.id}
+                    Page {index + 1}
                   </option>
                 ))}
               </select>
@@ -278,10 +278,10 @@ function StoryEditor() {
               </button>
             </div>
 
-            {pages.map((page) => (
+            {pages.map((page, pageIndex) => (
               <div key={page.id} className="page-editor">
                 <div className="page-header">
-                  <h3>Page {page.id}</h3>
+                  <h3>Page {pageIndex + 1}</h3>
                   <div className="page-controls">
                     <label>
                       <input
@@ -335,9 +335,11 @@ function StoryEditor() {
                           onChange={(e) => handleChoiceUpdate(choice.id, parseInt(e.target.value) || null, choice.text)}
                         >
                           <option value="">Fin</option>
-                          {pages.filter(p => p.id !== page.id).map((p) => (
+                          {pages.map((p, pIndex) => ({ ...p, pageNum: pIndex + 1 }))
+                            .filter(p => p.id !== page.id)
+                            .map((p) => (
                             <option key={p.id} value={p.id}>
-                              Page {p.id}
+                              Page {p.pageNum}
                             </option>
                           ))}
                         </select>

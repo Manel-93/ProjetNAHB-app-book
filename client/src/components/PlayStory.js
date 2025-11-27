@@ -35,12 +35,21 @@ function PlayStory() {
       const response = await axios.post(`/api/play/start/${id}`);
       setSessionId(response.data.session_id);
       setCurrentPage(response.data.page);
-      setChoices(response.data.choices);
-      setIsEnding(response.data.is_ending);
-      setResumed(response.data.resumed || false);
+      setChoices(response.data.choices || []);
+      setIsEnding(Boolean(response.data.is_ending));
+      setResumed(Boolean(response.data.resumed));
     } catch (error) {
-      setError('Erreur lors du démarrage de l\'histoire');
-      console.error('Error starting game:', error);
+      // Afficher le vrai message d'erreur du serveur
+      const serverError = error.response?.data?.error;
+      const serverDetails = error.response?.data?.details;
+      if (serverError === 'Story not found or not available') {
+        setError('Cette histoire n\'est pas disponible. Elle n\'est peut-être pas encore publiée.');
+      } else if (serverError === 'Story has no start page defined') {
+        setError('Cette histoire n\'a pas de page de départ définie. L\'auteur doit définir une page de départ.');
+      } else {
+        setError('Erreur lors du chargement de l\'histoire: ' + (serverDetails || serverError || error.message));
+      }
+      console.error('Error starting game:', error.response?.data || error);
     } finally {
       setLoading(false);
     }
@@ -76,8 +85,8 @@ function PlayStory() {
         fetchUnlockedEndings();
       } else {
         setCurrentPage(response.data.page);
-        setChoices(response.data.choices);
-        setIsEnding(response.data.is_ending);
+        setChoices(response.data.choices || []);
+        setIsEnding(Boolean(response.data.is_ending));
       }
     } catch (error) {
       console.error('Error making choice:', error);
@@ -121,7 +130,7 @@ function PlayStory() {
               <p key={idx}>{paragraph}</p>
             ))}
           </div>
-          {currentPage.images && currentPage.images.length > 0 && (
+          {currentPage.images?.length > 0 && (
             <div className="page-images">
               {currentPage.images.map((img, idx) => (
                 <img key={idx} src={img} alt={`Illustration ${idx + 1}`} />
@@ -130,7 +139,7 @@ function PlayStory() {
           )}
         </div>
 
-        {!isEnding && choices.length > 0 && (
+        {!isEnding && choices?.length > 0 && (
           <div className="choices">
             <h3>Que voulez-vous faire ?</h3>
             {choices.map((choice) => (
@@ -169,7 +178,7 @@ function PlayStory() {
                   </div>
                 </div>
 
-                {stats.endingsDistribution && stats.endingsDistribution.length > 0 && (
+                {stats.endingsDistribution?.length > 0 && (
                   <div className="endings-distribution">
                     <h4>Répartition des fins</h4>
                     {stats.endingsDistribution.map((ending) => (

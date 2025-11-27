@@ -31,7 +31,7 @@ router.post('/start/:storyId', async (req, res) => {
 
     // Vérifier s'il y a une session en cours (non terminée)
     const [existingSessions] = await mysqlPool.execute(
-      'SELECT * FROM game_sessions WHERE user_id = ? AND story_id = ? AND ended_at IS NULL ORDER BY created_at DESC LIMIT 1',
+      'SELECT * FROM game_sessions WHERE user_id = ? AND story_id = ? AND ended_at IS NULL ORDER BY started_at DESC LIMIT 1',
       [req.user.id, storyId]
     );
 
@@ -103,8 +103,9 @@ router.post('/start/:storyId', async (req, res) => {
       resumed: existingSessions.length > 0 && existingSessions[0].current_page_id ? true : false
     });
   } catch (error) {
-    console.error('Start game error:', error);
-    res.status(500).json({ error: 'Internal server error' });
+    console.error('Start game error:', error.message);
+    console.error('Stack:', error.stack);
+    res.status(500).json({ error: 'Internal server error', details: error.message });
   }
 });
 
@@ -329,7 +330,7 @@ router.get('/my-sessions', async (req, res) => {
        JOIN users u ON s.author_id = u.id
        LEFT JOIN pages p ON gs.ending_page_id = p.id
        WHERE gs.user_id = ?
-       ORDER BY gs.created_at DESC`,
+       ORDER BY gs.started_at DESC`,
       [req.user.id]
     );
 

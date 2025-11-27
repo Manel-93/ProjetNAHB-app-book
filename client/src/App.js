@@ -9,6 +9,7 @@ import StoryDetail from './components/StoryDetail';
 import StoryEditor from './components/StoryEditor';
 import PlayStory from './components/PlayStory';
 import MyStories from './components/MyStories';
+import StoryStats from './components/StoryStats';
 import AdminPanel from './components/AdminPanel';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import './App.css';
@@ -76,6 +77,14 @@ function AppContent() {
           element={
             <ProtectedRoute>
               <StoryEditor />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/story-stats/:id"
+          element={
+            <ProtectedRoute>
+              <StoryStats />
             </ProtectedRoute>
           }
         />

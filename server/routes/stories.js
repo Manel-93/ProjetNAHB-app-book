@@ -76,13 +76,16 @@ router.get('/', async (req, res) => {
   try {
     const { theme } = req.query;
     
-    // Requête de base sans theme pour être compatible
+    // Requête avec note moyenne
     let query = `
       SELECT s.*, u.username as author_name,
-             COUNT(DISTINCT gs.id) as play_count
+             COUNT(DISTINCT gs.id) as play_count,
+             AVG(r.rating) as avg_rating,
+             COUNT(DISTINCT r.id) as rating_count
       FROM stories s
       LEFT JOIN users u ON s.author_id = u.id
       LEFT JOIN game_sessions gs ON s.id = gs.story_id
+      LEFT JOIN ratings r ON s.id = r.story_id
     `;
     const params = [];
     const conditions = [];
@@ -93,6 +96,12 @@ router.get('/', async (req, res) => {
       params.push('published');
     }
 
+    // Filtrage par thème
+    if (theme) {
+      conditions.push('s.theme = ?');
+      params.push(theme);
+    }
+
     if (conditions.length > 0) {
       query += ' WHERE ' + conditions.join(' AND ');
     }
@@ -101,7 +110,13 @@ router.get('/', async (req, res) => {
 
     const [stories] = await mysqlPool.execute(query, params);
 
-    res.json({ stories });
+    // Formater les notes
+    const formattedStories = stories.map(story => ({
+      ...story,
+      avg_rating: story.avg_rating ? parseFloat(story.avg_rating).toFixed(1) : null
+    }));
+
+    res.json({ stories: formattedStories });
   } catch (error) {
     console.error('List stories error:', error);
     res.status(500).json({ error: 'Internal server error' });
@@ -130,18 +145,37 @@ router.get('/themes/list', async (req, res) => {
 router.get('/search', async (req, res) => {
   try {
     const searchTerm = req.query.q || '';
+    const theme = req.query.theme || '';
+    
     let query = `
       SELECT s.*, u.username as author_name,
-             COUNT(DISTINCT gs.id) as play_count
+             COUNT(DISTINCT gs.id) as play_count,
+             AVG(r.rating) as avg_rating,
+             COUNT(DISTINCT r.id) as rating_count
       FROM stories s
       LEFT JOIN users u ON s.author_id = u.id
       LEFT JOIN game_sessions gs ON s.id = gs.story_id
+      LEFT JOIN ratings r ON s.id = r.story_id
       WHERE s.title LIKE ? AND s.status = ? AND s.is_suspended = FALSE
-      GROUP BY s.id ORDER BY s.created_at DESC
     `;
-    const [stories] = await mysqlPool.execute(query, [`%${searchTerm}%`, 'published']);
+    const params = [`%${searchTerm}%`, 'published'];
+    
+    if (theme) {
+      query += ' AND s.theme = ?';
+      params.push(theme);
+    }
+    
+    query += ' GROUP BY s.id ORDER BY s.created_at DESC';
+    
+    const [stories] = await mysqlPool.execute(query, params);
 
-    res.json({ stories });
+    // Formater les notes
+    const formattedStories = stories.map(story => ({
+      ...story,
+      avg_rating: story.avg_rating ? parseFloat(story.avg_rating).toFixed(1) : null
+    }));
+
+    res.json({ stories: formattedStories });
   } catch (error) {
     console.error('Search stories error:', error);
     res.status(500).json({ error: 'Internal server error' });
@@ -324,11 +358,14 @@ router.delete('/:id', async (req, res) => {
   }
 });
 
-// Obtenir les histoires de l'utilisateur connecté
+// Obtenir les histoires de l'utilisateur connecté avec stats de base
 router.get('/my/stories', async (req, res) => {
   try {
     const [stories] = await mysqlPool.execute(
-      `SELECT s.*, COUNT(DISTINCT gs.id) as play_count
+      `SELECT s.*, 
+              COUNT(DISTINCT gs.id) as play_count,
+              COUNT(DISTINCT CASE WHEN gs.ended_at IS NOT NULL THEN gs.id END) as completed_count,
+              COUNT(DISTINCT CASE WHEN gs.ended_at IS NULL AND gs.id IS NOT NULL THEN gs.id END) as abandoned_count
        FROM stories s
        LEFT JOIN game_sessions gs ON s.id = gs.story_id
        WHERE s.author_id = ?
@@ -337,9 +374,202 @@ router.get('/my/stories', async (req, res) => {
       [req.user.id]
     );
 
-    res.json({ stories });
+    // Récupérer les notes moyennes pour chaque histoire
+    const storyIds = stories.map(s => s.id);
+    let ratingsMap = {};
+    
+    if (storyIds.length > 0) {
+      try {
+        const [ratings] = await mysqlPool.execute(
+          `SELECT story_id, AVG(rating) as avg_rating, COUNT(*) as rating_count 
+           FROM ratings 
+           WHERE story_id IN (${storyIds.map(() => '?').join(',')})
+           GROUP BY story_id`,
+          storyIds
+        );
+        ratings.forEach(r => {
+          ratingsMap[r.story_id] = { 
+            avg_rating: parseFloat(r.avg_rating).toFixed(1), 
+            rating_count: r.rating_count 
+          };
+        });
+      } catch (err) {
+        // Table ratings n'existe peut-être pas
+      }
+    }
+
+    // Ajouter les stats à chaque histoire
+    const storiesWithStats = stories.map(story => ({
+      ...story,
+      avg_rating: ratingsMap[story.id]?.avg_rating || null,
+      rating_count: ratingsMap[story.id]?.rating_count || 0
+    }));
+
+    res.json({ stories: storiesWithStats });
   } catch (error) {
     console.error('Get my stories error:', error);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+// Obtenir les statistiques globales de l'auteur
+router.get('/my/stats', async (req, res) => {
+  try {
+    // Stats globales
+    const [globalStats] = await mysqlPool.execute(
+      `SELECT 
+        COUNT(DISTINCT s.id) as total_stories,
+        COUNT(DISTINCT CASE WHEN s.status = 'published' THEN s.id END) as published_stories,
+        COUNT(DISTINCT gs.id) as total_plays,
+        COUNT(DISTINCT CASE WHEN gs.ended_at IS NOT NULL THEN gs.id END) as completed_plays,
+        COUNT(DISTINCT gs.user_id) as unique_readers
+       FROM stories s
+       LEFT JOIN game_sessions gs ON s.id = gs.story_id
+       WHERE s.author_id = ?`,
+      [req.user.id]
+    );
+
+    // Note moyenne globale
+    let avgRating = null;
+    let totalRatings = 0;
+    try {
+      const [ratingStats] = await mysqlPool.execute(
+        `SELECT AVG(r.rating) as avg_rating, COUNT(*) as total_ratings
+         FROM ratings r
+         JOIN stories s ON r.story_id = s.id
+         WHERE s.author_id = ?`,
+        [req.user.id]
+      );
+      if (ratingStats[0].avg_rating) {
+        avgRating = parseFloat(ratingStats[0].avg_rating).toFixed(1);
+        totalRatings = ratingStats[0].total_ratings;
+      }
+    } catch (err) {
+      // Table ratings n'existe peut-être pas
+    }
+
+    res.json({
+      stats: {
+        ...globalStats[0],
+        avg_rating: avgRating,
+        total_ratings: totalRatings
+      }
+    });
+  } catch (error) {
+    console.error('Get my stats error:', error);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+// Obtenir les statistiques détaillées d'une histoire
+router.get('/:id/stats', async (req, res) => {
+  try {
+    const storyId = parseInt(req.params.id);
+
+    // Vérifier que l'histoire appartient à l'utilisateur
+    const [stories] = await mysqlPool.execute(
+      'SELECT author_id, title FROM stories WHERE id = ?',
+      [storyId]
+    );
+
+    if (stories.length === 0) {
+      return res.status(404).json({ error: 'Story not found' });
+    }
+
+    if (stories[0].author_id !== req.user.id && req.user.role !== 'admin') {
+      return res.status(403).json({ error: 'Access denied' });
+    }
+
+    // Stats de base
+    const [basicStats] = await mysqlPool.execute(
+      `SELECT 
+        COUNT(DISTINCT gs.id) as total_plays,
+        COUNT(DISTINCT CASE WHEN gs.ended_at IS NOT NULL THEN gs.id END) as completed_plays,
+        COUNT(DISTINCT CASE WHEN gs.ended_at IS NULL AND gs.id IS NOT NULL THEN gs.id END) as abandoned_plays,
+        COUNT(DISTINCT gs.user_id) as unique_readers
+       FROM game_sessions gs
+       WHERE gs.story_id = ?`,
+      [storyId]
+    );
+
+    // Distribution des fins
+    const [endingsDistribution] = await mysqlPool.execute(
+      `SELECT 
+        p.id as ending_id,
+        p.ending_label,
+        COUNT(gs.id) as count
+       FROM pages p
+       LEFT JOIN game_sessions gs ON gs.ending_page_id = p.id AND gs.ended_at IS NOT NULL
+       WHERE p.story_id = ? AND p.is_ending = TRUE
+       GROUP BY p.id
+       ORDER BY count DESC`,
+      [storyId]
+    );
+
+    // Note moyenne et commentaires
+    let ratingStats = { avg_rating: null, rating_count: 0 };
+    let recentRatings = [];
+    try {
+      const [avgResult] = await mysqlPool.execute(
+        `SELECT AVG(rating) as avg_rating, COUNT(*) as rating_count
+         FROM ratings WHERE story_id = ?`,
+        [storyId]
+      );
+      if (avgResult[0].avg_rating) {
+        ratingStats = {
+          avg_rating: parseFloat(avgResult[0].avg_rating).toFixed(1),
+          rating_count: avgResult[0].rating_count
+        };
+      }
+
+      const [ratingsResult] = await mysqlPool.execute(
+        `SELECT r.*, u.username 
+         FROM ratings r 
+         JOIN users u ON r.user_id = u.id 
+         WHERE r.story_id = ? 
+         ORDER BY r.created_at DESC
+         LIMIT 10`,
+        [storyId]
+      );
+      recentRatings = ratingsResult;
+    } catch (err) {
+      // Table ratings n'existe peut-être pas
+    }
+
+    // Parties récentes
+    const [recentPlays] = await mysqlPool.execute(
+      `SELECT gs.*, u.username, p.ending_label
+       FROM game_sessions gs
+       JOIN users u ON gs.user_id = u.id
+       LEFT JOIN pages p ON gs.ending_page_id = p.id
+       WHERE gs.story_id = ?
+       ORDER BY gs.started_at DESC
+       LIMIT 20`,
+      [storyId]
+    );
+
+    // Calculer le taux de complétion
+    const totalPlays = basicStats[0].total_plays || 0;
+    const completedPlays = basicStats[0].completed_plays || 0;
+    const completionRate = totalPlays > 0 ? Math.round((completedPlays / totalPlays) * 100) : 0;
+
+    res.json({
+      story_title: stories[0].title,
+      stats: {
+        ...basicStats[0],
+        completion_rate: completionRate
+      },
+      endings_distribution: endingsDistribution.map(e => ({
+        ...e,
+        ending_label: e.ending_label || `Fin #${e.ending_id}`,
+        percentage: completedPlays > 0 ? Math.round((e.count / completedPlays) * 100) : 0
+      })),
+      rating_stats: ratingStats,
+      recent_ratings: recentRatings,
+      recent_plays: recentPlays
+    });
+  } catch (error) {
+    console.error('Get story stats error:', error);
     res.status(500).json({ error: 'Internal server error' });
   }
 });

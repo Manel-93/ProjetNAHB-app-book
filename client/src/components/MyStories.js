@@ -5,10 +5,12 @@ import './MyStories.css';
 
 function MyStories() {
   const [stories, setStories] = useState([]);
+  const [globalStats, setGlobalStats] = useState(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     fetchStories();
+    fetchGlobalStats();
   }, []);
 
   const fetchStories = async () => {
@@ -19,6 +21,15 @@ function MyStories() {
       console.error('Error fetching stories:', error);
     } finally {
       setLoading(false);
+    }
+  };
+
+  const fetchGlobalStats = async () => {
+    try {
+      const response = await axios.get('/api/stories/my/stats');
+      setGlobalStats(response.data.stats);
+    } catch (error) {
+      console.error('Error fetching stats:', error);
     }
   };
 
@@ -45,6 +56,39 @@ function MyStories() {
         </Link>
       </div>
 
+      {/* Stats globales de l'auteur */}
+      {globalStats && (
+        <div className="author-stats-card">
+          <h2>📊 Tableau de bord auteur</h2>
+          <div className="stats-grid">
+            <div className="stat-box">
+              <span className="stat-number">{globalStats.total_stories || 0}</span>
+              <span className="stat-label">Histoires créées</span>
+            </div>
+            <div className="stat-box">
+              <span className="stat-number">{globalStats.published_stories || 0}</span>
+              <span className="stat-label">Publiées</span>
+            </div>
+            <div className="stat-box">
+              <span className="stat-number">{globalStats.total_plays || 0}</span>
+              <span className="stat-label">Parties jouées</span>
+            </div>
+            <div className="stat-box">
+              <span className="stat-number">{globalStats.completed_plays || 0}</span>
+              <span className="stat-label">Parties terminées</span>
+            </div>
+            <div className="stat-box">
+              <span className="stat-number">{globalStats.unique_readers || 0}</span>
+              <span className="stat-label">Lecteurs uniques</span>
+            </div>
+            <div className="stat-box">
+              <span className="stat-number">{globalStats.avg_rating || '-'}</span>
+              <span className="stat-label">Note moyenne ⭐</span>
+            </div>
+          </div>
+        </div>
+      )}
+
       {stories.length === 0 ? (
         <div className="no-stories">
           <p>Vous n'avez pas encore créé d'histoire.</p>
@@ -66,9 +110,22 @@ function MyStories() {
                 {story.description && (
                   <p className="story-description">{story.description}</p>
                 )}
-                <p className="story-stats">
-                  {story.play_count || 0} parties jouées
-                </p>
+                <div className="story-mini-stats">
+                  <span className="mini-stat">
+                    🎮 {story.play_count || 0} parties
+                  </span>
+                  <span className="mini-stat">
+                    ✅ {story.completed_count || 0} terminées
+                  </span>
+                  <span className="mini-stat">
+                    ❌ {story.abandoned_count || 0} abandonnées
+                  </span>
+                  {story.avg_rating && (
+                    <span className="mini-stat">
+                      ⭐ {story.avg_rating} ({story.rating_count})
+                    </span>
+                  )}
+                </div>
               </div>
               <div className="story-item-actions">
                 <Link to={`/edit-story/${story.id}`} className="btn btn-secondary">
@@ -76,6 +133,9 @@ function MyStories() {
                 </Link>
                 <Link to={`/story/${story.id}`} className="btn btn-secondary">
                   Voir
+                </Link>
+                <Link to={`/story-stats/${story.id}`} className="btn btn-info">
+                  📈 Stats
                 </Link>
                 <button
                   onClick={() => handleStatusChange(
